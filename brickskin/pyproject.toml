@@ -1,0 +1,26 @@
+[project]
+name = "brickskin"
+version = "0.1.0"
+description = "Engine-editable, physically stable brick-structured assets (BrickFill + re-skinning) built on BrickGPT"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "scikit-image",
+    "trimesh",
+    "manifold3d",
+    "networkx",
+    "pandas",
+    "pyarrow",
+    "matplotlib",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/brickskin"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

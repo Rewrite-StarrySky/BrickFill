@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>零件標註工具</title>
+<style>
+:root{--bg:#f4f4f1;--panel:#fff;--ink:#1c1c1e;--muted:#68686d;--line:#d8d8dc;--accent:#2f6fed;--warn:#b3261e;--ok:#1b7f4b}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--panel:#222226;--ink:#ececef;--muted:#a0a0a8;--line:#3a3a40;--accent:#7ba3ff;--warn:#ff8a80;--ok:#5bd394}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0 8px 0 0}
+header .grow{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:12px 16px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+#view{width:100%;height:min(68vh,640px);display:block;border-radius:8px;background:var(--bg);touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+h2{font-size:14px;margin:0 0 8px}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=text]{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.part{display:grid;grid-template-columns:20px 18px 1fr 44px;gap:6px;align-items:center;padding:3px 4px;border-radius:6px}
+.part.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.chip{width:16px;height:16px;border-radius:4px;border:1px solid #0003}
+.muted{color:var(--muted)}.warn{color:var(--warn)}.ok{color:var(--ok)}
+.sl{display:grid;grid-template-columns:26px 1fr 28px 1fr 28px;gap:4px;align-items:center}
+.sl input[type=range]{width:100%}
+details{margin-top:8px}summary{cursor:pointer}
+progress{width:140px;height:10px}
+#msg{min-height:20px}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>零件標註工具</h1>
+  <label>標註者 <select id="who"><option value="0">A</option><option value="1">B</option><option value="2">C</option></select></label>
+  <label>姓名 <input id="name" type="text" size="8" placeholder="必填"></label>
+  <span id="pos" class="muted"></span>
+  <progress id="prog" max="1" value="0"></progress>
+  <span id="progtxt" class="muted"></span>
+  <span class="grow"></span>
+  <button id="prev">← 上一個</button><button id="next">下一個 →</button>
+  <button id="export" class="primary">下載標註檔 (JSON)</button>
+</header>
+<main>
+  <section class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px">
+      <div><b id="cat"></b> <span id="cap" class="muted"></span></div>
+      <div class="row"><label>顯示到第 <span id="zmaxv">19</span> 層 <input id="zmax" type="range" min="0" max="19" value="19"></label></div>
+    </div>
+    <canvas id="view"></canvas>
+    <div class="muted" style="margin-top:6px">拖曳＝旋轉　滾輪＝縮放　<b>點一塊磚＝把它指定給目前選的零件</b>　<kbd>Z</kbd> 復原　<kbd>1</kbd>–<kbd>9</kbd> 選零件</div>
+    <details open><summary><b>怎麼標？</b>（先看這裡）</summary>
+      <ol>
+        <li><b>零件</b>＝設計師會想「單獨替換、隱藏或裝飾」的一塊，例如：椅面、椅背、每一隻椅腳、扶手、桌面、桌腳、車身、輪子、把手。</li>
+        <li>右邊先選一個零件（或按「＋新增零件」），再用<b>方框工具</b>一次指定一整塊，或直接點磚。每塊磚都要有零件，不能留灰色。</li>
+        <li><b>左右對稱的東西（兩隻前腳、兩個扶手）請各自是獨立零件。</b>太小的細節（單顆裝飾磚）併進旁邊最大的零件即可。</li>
+        <li>整體只有一團、實在分不出零件時按「略過」。不用追求完美，約 1–2 分鐘一個；覺得不確定就憑第一直覺。</li>
+        <li>標完按「完成 ✓」會自動跳到下一個；進度存在這個瀏覽器裡，關掉再開不會掉，最後按「下載標註檔」傳給我。</li>
+      </ol>
+    </details>
+  </section>
+  <aside class="card">
+    <h2>零件（目前：<span id="curname"></span>）</h2>
+    <div id="parts"></div>
+    <div class="row" style="margin:8px 0"><button id="addpart">＋ 新增零件</button><button id="rmpart">刪掉最後一個空零件</button></div>
+    <h2>方框工具（一次指定一整塊）</h2>
+    <div class="sl"><b>x</b><input id="x0" type="range" min="0" max="19" value="0"><span id="x0v">0</span><input id="x1" type="range" min="0" max="19" value="19"><span id="x1v">19</span></div>
+    <div class="sl"><b>y</b><input id="y0" type="range" min="0" max="19" value="0"><span id="y0v">0</span><input id="y1" type="range" min="0" max="19" value="19"><span id="y1v">19</span></div>
+    <div class="sl"><b>z</b><input id="z0" type="range" min="0" max="19" value="0"><span id="z0v">0</span><input id="z1" type="range" min="0" max="19" value="19"><span id="z1v">19</span></div>
+    <div class="muted" style="margin:4px 0">被框到的磚會變亮；磚的中心在框內就算。</div>
+    <div class="row"><button id="assignbox" class="primary">框內的磚 → 目前零件</button><button id="assignrest">所有灰色的磚 → 目前零件</button></div>
+    <h2 style="margin-top:14px">這個物件</h2>
+    <div id="stats" class="muted"></div>
+    <div class="row" style="margin-top:6px"><button id="undo">復原</button><button id="reset">全部清除</button><button id="done" class="primary">完成 ✓</button><button id="skip">略過</button></div>
+    <div id="msg" class="muted" style="margin-top:6px"></div>
+  </aside>
+</main>
+<script>
+"use strict";
+const DATA = /*__DATA__*/null;
+const PALETTE = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#17b6c4','#f032e6','#a3c000','#008080','#9a6324','#800000','#808000','#000075','#b08bd8'];
+const ROLES = ['（角色未設定）','椅面/座面 seat','椅背 back','扶手 arm','腳 leg','桌面/板 top','底座/支撐 base','車身/主體 body','輪子 wheel','把手/柄 handle','其他 other'];
+const ZS = 1.2, N = 20, KEY = 'part_labeler_v1_';
+const $ = id => document.getElementById(id);
+const canvas = $('view'), ctx = canvas.getContext('2d');
+
+let who = 0, name = '', order = [], cur = 0, S = null, labels = [], roles = {}, nparts = 1, curPart = 1;
+let yaw = -0.8, pitch = 0.55, zoom = 1, undo = [], store = {}, t0 = Date.now(), grid = null, faces = [];
+
+// ---------- geometry ----------
+const FACES = [ // normal, 4 corners (unit cube), shade
+  {n:[1,0,0], c:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]], s:.78}, {n:[-1,0,0], c:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]], s:.78},
+  {n:[0,1,0], c:[[0,1,0],[0,1,1],[1,1,1],[1,1,0]], s:.62}, {n:[0,-1,0], c:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]], s:.62},
+  {n:[0,0,1], c:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]], s:1}, {n:[0,0,-1], c:[[0,0,0],[0,1,0],[1,1,0],[1,0,0]], s:.5}];
+for (const f of FACES) { // outward in-plane direction of each edge
+  const ctr = [0,1,2].map(i => f.c.reduce((a,p) => a + p[i], 0) / 4); f.e = [];
+  for (let k = 0; k < 4; k++) { const p = f.c[k], q = f.c[(k+1)%4]; f.e.push([0,1,2].map(i => Math.sign((p[i]+q[i])/2 - ctr[i]))); }
+}
+const idx = (x,y,z) => (x*N + y)*N + z;
+function buildGrid(bricks) {
+  const g = new Int16Array(N*N*N); bricks.forEach((b,i) => { for (let x=b[2]; x<b[2]+b[0]; x++) for (let y=b[3]; y<b[3]+b[1]; y++) g[idx(x,y,b[4])] = i+1; });
+  return g;
+}
+function rot(p) { // model -> view: x right, up, depth (larger = farther)
+  const cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+  const x = p[0]*cy - p[1]*sy, y = p[0]*sy + p[1]*cy, z = p[2];
+  return [x, z*cp + y*sp, y*cp - z*sp];
+}
+function box() { return {x0:+$('x0').value, x1:+$('x1').value, y0:+$('y0').value, y1:+$('y1').value, z0:+$('z0').value, z1:+$('z1').value}; }
+function centre(b) { return [b[2] + (b[0]>>1), b[3] + (b[1]>>1), b[4]]; }
+function inBox(b, bx) { const c = centre(b); return c[0]>=bx.x0 && c[0]<=bx.x1 && c[1]>=bx.y0 && c[1]<=bx.y1 && c[2]>=bx.z0 && c[2]<=bx.z1; }
+function hex2rgb(h) { return [1,3,5].map(i => parseInt(h.substr(i,2),16)); }
+function shade(rgb, s, lift) { return 'rgb(' + rgb.map(v => Math.round(Math.min(255, v*s + lift*(255 - v*s)))).join(',') + ')'; }
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W*dpr)) { canvas.width = Math.round(W*dpr); canvas.height = Math.round(H*dpr); }
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H); faces = [];
+  if (!S) return;
+  const zmax = +$('zmax').value, bx = box(), full = isFullBox(bx), [cx, cy, cz] = S.centre;
+  const scale = 0.5 * Math.min(W, H) / (S.R * 1.3) * zoom, ox = W/2, oy = H/2;
+  const proj = p => { const r = rot([p[0]-cx, p[1]-cy, p[2]-cz]); return [ox + r[0]*scale, oy - r[1]*scale, r[2]]; };
+  const vox = [];
+  S.bricks.forEach((b,i) => { if (b[4] > zmax) return; for (let x=b[2]; x<b[2]+b[0]; x++) for (let y=b[3]; y<b[3]+b[1]; y++) vox.push([x,y,b[4],i]); });
+  const shown = (x,y,z) => x>=0 && y>=0 && z>=0 && x<N && y<N && z<N && z<=zmax && grid[idx(x,y,z)] > 0;
+  vox.forEach(v => { v[4] = rot([v[0]+.5-cx, v[1]+.5-cy, (v[2]+.5)*ZS-cz])[2]; });
+  vox.sort((a,b) => b[4] - a[4]);
+  for (const v of vox) {
+    const [x,y,z,bi] = v, b = S.bricks[bi], l = labels[bi] || 0, rgb = l ? hex2rgb(PALETTE[(l-1) % PALETTE.length]) : [205,205,212];
+    const lit = !full && inBox(b, bx) ? .38 : 0;
+    for (const f of FACES) {
+      const nrm = rot(f.n); if (nrm[2] >= -1e-9) continue; // faces turned away
+      if (shown(x+f.n[0], y+f.n[1], z+f.n[2])) continue;
+      const pts = f.c.map(c => proj([x+c[0], y+c[1], (z+c[2])*ZS]));
+      ctx.beginPath(); pts.forEach((p,k) => k ? ctx.lineTo(p[0],p[1]) : ctx.moveTo(p[0],p[1])); ctx.closePath();
+      ctx.fillStyle = shade(rgb, f.s, lit); ctx.fill();
+      ctx.lineWidth = .5; ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.stroke();
+      for (let k = 0; k < 4; k++) { // brick outline: draw an edge unless the face continues over it inside the same brick
+        const d = f.e[k], ux = x+d[0], uy = y+d[1], uz = z+d[2];
+        const same = shown(ux,uy,uz) && grid[idx(ux,uy,uz)] === bi+1 && !shown(ux+f.n[0], uy+f.n[1], uz+f.n[2]);
+        if (same) continue;
+        ctx.beginPath(); ctx.moveTo(pts[k][0],pts[k][1]); ctx.lineTo(pts[(k+1)%4][0],pts[(k+1)%4][1]); ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(0,0,0,.62)'; ctx.stroke();
+      }
+      faces.push({pts, bi});
+    }
+  }
+  if (full) return; // selection box outline: only when a part of the object is selected
+  const q = [[bx.x0,bx.y0,bx.z0],[bx.x1+1,bx.y0,bx.z0],[bx.x1+1,bx.y1+1,bx.z0],[bx.x0,bx.y1+1,bx.z0],[bx.x0,bx.y0,bx.z1+1],[bx.x1+1,bx.y0,bx.z1+1],[bx.x1+1,bx.y1+1,bx.z1+1],[bx.x0,bx.y1+1,bx.z1+1]]
+    .map(p => proj([p[0], p[1], p[2]*ZS]));
+  ctx.setLineDash([5,4]); ctx.lineWidth = 1.4; ctx.strokeStyle = '#ff9f0a';
+  [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]].forEach(([a,b]) => { ctx.beginPath(); ctx.moveTo(q[a][0],q[a][1]); ctx.lineTo(q[b][0],q[b][1]); ctx.stroke(); });
+  ctx.setLineDash([]);
+}
+function pick(px, py) {
+  for (let i = faces.length-1; i >= 0; i--) { const p = faces[i].pts; let inside = true, sign = 0;
+    for (let k = 0; k < 4; k++) { const a = p[k], b = p[(k+1)%4]; const c = (b[0]-a[0])*(py-a[1]) - (b[1]-a[1])*(px-a[0]); if (c !== 0) { if (sign === 0) sign = Math.sign(c); else if (Math.sign(c) !== sign) { inside = false; break; } } }
+    if (inside) return faces[i].bi; }
+  return -1;
+}
+
+// ---------- state ----------
+function loadStore() { try { store = JSON.parse(localStorage.getItem(KEY + who) || '{}'); } catch (e) { store = {}; } }
+function saveStore() { try { localStorage.setItem(KEY + who, JSON.stringify(store)); localStorage.setItem(KEY + 'name', name); } catch (e) {} }
+function commitTime() { if (!S) return; const r = store[S.id] || (store[S.id] = {}); r.seconds = (r.seconds || 0) + (Date.now() - t0) / 1000; t0 = Date.now(); }
+function persist() { if (!S) return; const r = store[S.id] || (store[S.id] = {}); r.labels = labels.slice(); r.roles = roles; r.n_parts = nparts; r.status = r.status || 'todo'; saveStore(); }
+function buildOrder() { order = []; DATA.structures.forEach((s,i) => { if (s.group === 'shared' || s.group === who) order.push(i); }); order.sort((a,b) => (DATA.structures[a].group === 'shared' ? 0 : 1) - (DATA.structures[b].group === 'shared' ? 0 : 1) || a - b); }
+function bboxOf(bricks) {
+  const bb = {x0:99, y0:99, z0:99, x1:-1, y1:-1, z1:-1};
+  bricks.forEach(b => { bb.x0 = Math.min(bb.x0, b[2]); bb.y0 = Math.min(bb.y0, b[3]); bb.z0 = Math.min(bb.z0, b[4]); bb.x1 = Math.max(bb.x1, b[2]+b[0]-1); bb.y1 = Math.max(bb.y1, b[3]+b[1]-1); bb.z1 = Math.max(bb.z1, b[4]); });
+  return bb;
+}
+function isFullBox(bx) { const f = S.bb; return bx.x0 <= f.x0 && bx.x1 >= f.x1 && bx.y0 <= f.y0 && bx.y1 >= f.y1 && bx.z0 <= f.z0 && bx.z1 >= f.z1; }
+function show(k) {
+  commitTime(); cur = Math.max(0, Math.min(order.length-1, k)); S = DATA.structures[order[cur]]; grid = buildGrid(S.bricks);
+  S.bb = bboxOf(S.bricks); const f = S.bb; S.centre = [(f.x0+f.x1+1)/2, (f.y0+f.y1+1)/2, (f.z0+f.z1+1)/2*ZS];
+  S.R = 0.5*Math.hypot(f.x1-f.x0+1, f.y1-f.y0+1, (f.z1-f.z0+1)*ZS);
+  const r = store[S.id]; labels = r && r.labels ? r.labels.slice() : new Array(S.bricks.length).fill(0); roles = r && r.roles ? {...r.roles} : {};
+  nparts = Math.max(1, r && r.n_parts ? r.n_parts : Math.max(1, ...labels)); curPart = 1; undo = []; t0 = Date.now(); localStorage.setItem(KEY + 'cur' + who, String(cur));
+  $('cat').textContent = S.category_name; $('cap').textContent = '“' + S.caption + '”（' + S.bricks.length + ' 塊磚' + (S.group === 'shared' ? '，共同標註題' : '') + '）';
+  ['x0','y0','z0'].forEach(a => $(a).value = S.bb[a]); ['x1','y1','z1'].forEach(a => $(a).value = S.bb[a]);
+  const zt = Math.max(...S.bricks.map(b => b[4])); $('zmax').max = Math.max(zt, 1); $('zmax').value = zt; sliderLabels(); refresh();
+}
+function counts() { const c = new Array(nparts+1).fill(0); labels.forEach(l => c[l]++); return c; }
+function refresh() {
+  const c = counts(), done = Object.values(store).filter(r => r.status === 'done' || r.status === 'skip').length;
+  $('parts').innerHTML = ''; for (let p = 1; p <= nparts; p++) {
+    const d = document.createElement('div'); d.className = 'part' + (p === curPart ? ' on' : '');
+    d.innerHTML = '<input type="radio" name="cp" ' + (p === curPart ? 'checked' : '') + '><span class="chip" style="background:' + PALETTE[(p-1) % PALETTE.length] + '"></span><select>' + ROLES.map((r,i) => '<option value="' + i + '"' + (+roles[p] === i ? ' selected' : '') + '>' + p + '. ' + r + '</option>').join('') + '</select><span class="muted">' + c[p] + ' 塊</span>';
+    d.querySelector('input').onchange = () => { curPart = p; refresh(); };
+    d.querySelector('select').onchange = e => { roles[p] = +e.target.value; persist(); };
+    d.onclick = e => { if (e.target.tagName !== 'SELECT') { curPart = p; refresh(); } };
+    $('parts').appendChild(d);
+  }
+  $('curname').textContent = '零件 ' + curPart; $('pos').textContent = (cur+1) + ' / ' + order.length; $('prog').max = order.length; $('prog').value = done; $('progtxt').textContent = '已完成 ' + done + ' / ' + order.length;
+  $('stats').innerHTML = '磚 ' + labels.length + '　未指定 <b class="' + (c[0] ? 'warn' : 'ok') + '">' + c[0] + '</b>　零件數 ' + nparts + '　狀態：' + ({done:'已完成',skip:'已略過'}[(store[S.id]||{}).status] || '進行中');
+  draw();
+}
+function sliderLabels() { ['x0','x1','y0','y1','z0','z1'].forEach(a => $(a+'v').textContent = $(a).value); $('zmaxv').textContent = $('zmax').value; }
+function push() { undo.push(labels.slice()); if (undo.length > 60) undo.shift(); }
+function say(t, cls) { $('msg').textContent = t; $('msg').className = cls || 'muted'; }
+function setStatus(st) { const r = store[S.id] || (store[S.id] = {}); r.status = st; persist(); }
+
+// ---------- events ----------
+let drag = null;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, moved:false, yaw, pitch}; });
+canvas.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; if (Math.abs(dx)+Math.abs(dy) > 4) drag.moved = true; if (drag.moved) { yaw = drag.yaw + dx*.01; pitch = Math.max(-.25, Math.min(1.5, drag.pitch + dy*.01)); draw(); } });
+canvas.addEventListener('pointerup', e => { if (drag && !drag.moved && S) { const r = canvas.getBoundingClientRect(), i = pick(e.clientX-r.left, e.clientY-r.top); if (i >= 0) { push(); labels[i] = curPart; persist(); refresh(); } } drag = null; });
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(.4, Math.min(4, zoom * Math.exp(-e.deltaY*.001))); draw(); }, {passive:false});
+window.addEventListener('resize', draw);
+['x0','x1','y0','y1','z0','z1','zmax'].forEach(a => $(a).oninput = () => { if (+$('x0').value > +$('x1').value) { if (a==='x0') $('x1').value = $('x0').value; else $('x0').value = $('x1').value; } if (+$('y0').value > +$('y1').value) { if (a==='y0') $('y1').value = $('y0').value; else $('y0').value = $('y1').value; } if (+$('z0').value > +$('z1').value) { if (a==='z0') $('z1').value = $('z0').value; else $('z0').value = $('z1').value; } sliderLabels(); draw(); });
+$('assignbox').onclick = () => { const bx = box(); push(); let n = 0; S.bricks.forEach((b,i) => { if (inBox(b,bx)) { labels[i] = curPart; n++; } }); persist(); refresh(); say(n + ' 塊磚指定給零件 ' + curPart); };
+$('assignrest').onclick = () => { push(); let n = 0; labels.forEach((l,i) => { if (!l) { labels[i] = curPart; n++; } }); persist(); refresh(); say(n + ' 塊灰色的磚指定給零件 ' + curPart); };
+$('addpart').onclick = () => { if (nparts >= 14) return say('最多 14 個零件', 'warn'); nparts++; curPart = nparts; persist(); refresh(); };
+$('rmpart').onclick = () => { if (nparts > 1 && counts()[nparts] === 0) { delete roles[nparts]; nparts--; curPart = Math.min(curPart, nparts); persist(); refresh(); } else say('最後一個零件還有磚，或只剩一個零件', 'warn'); };
+function doUndo() { if (undo.length) { labels = undo.pop(); persist(); refresh(); } }
+$('undo').onclick = doUndo;
+$('reset').onclick = () => { if (confirm('清除這個物件的全部標註？')) { push(); labels.fill(0); persist(); refresh(); } };
+$('done').onclick = () => { const c0 = counts()[0]; if (c0) return say('還有 ' + c0 + ' 塊磚沒有零件（灰色），請先指定完。', 'warn'); commitTime(); setStatus('done'); if (cur < order.length-1) show(cur+1); else refresh(); say('已完成 ✓', 'ok'); };
+$('skip').onclick = () => { if (confirm('這個物件分不出有意義的零件？')) { commitTime(); setStatus('skip'); if (cur < order.length-1) show(cur+1); else refresh(); } };
+$('prev').onclick = () => show(cur-1); $('next').onclick = () => show(cur+1);
+$('who').onchange = () => { commitTime(); persist(); who = +$('who').value; localStorage.setItem(KEY + 'who', String(who)); loadStore(); buildOrder(); show(+(localStorage.getItem(KEY + 'cur' + who) || 0)); };
+$('name').oninput = () => { name = $('name').value.trim(); saveStore(); };
+window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.target.type === 'text') return; if (e.key === 'z' || e.key === 'Z') doUndo(); else if (/^[1-9]$/.test(e.key) && +e.key <= nparts) { curPart = +e.key; refresh(); } });
+$('export').onclick = () => {
+  if (!name) return say('請先在上方填姓名', 'warn'); commitTime(); persist();
+  const out = {tool: 'part_labeler_v1', annotator_index: who, annotator_name: name, exported_at: new Date().toISOString(), dataset: DATA.meta, structures: {}};
+  DATA.structures.forEach(s => { const r = store[s.id]; if (r && (r.status === 'done' || r.status === 'skip')) out.structures[s.id] = {status: r.status, brick_part: r.labels, roles: r.roles, n_parts: r.n_parts, seconds: Math.round(r.seconds || 0), n_bricks: s.bricks.length}; });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], {type:'application/json'})); a.download = 'labels_' + name + '_' + 'ABC'[who] + '.json'; a.click(); say('已下載 ' + Object.keys(out.structures).length + ' 個物件的標註', 'ok');
+};
+
+// ---------- self test (open with ?selftest) ----------
+function selfTest() {
+  const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
+  const s0 = DATA.structures[order[0]]; ok(!!s0 && s0.bricks.length > 0, 'data loaded');
+  $('x0').value = 0; $('x1').value = 19; $('y0').value = 0; $('y1').value = 19; $('z0').value = 0; $('z1').value = 19; draw();
+  ok(faces.length > 0, 'faces drawn: ' + faces.length);
+  const f = faces[faces.length-1], cxp = f.pts.reduce((a,p) => a + p[0], 0)/4, cyp = f.pts.reduce((a,p) => a + p[1], 0)/4;
+  ok(pick(cxp, cyp) === f.bi, 'pick returns the brick drawn at that point');
+  const r = canvas.getBoundingClientRect(); push(); labels[f.bi] = curPart; ok(counts()[curPart] === 1, 'assign by brick');
+  doUndo(); ok(counts()[0] === labels.length, 'undo');
+  $('assignrest').click(); ok(counts()[0] === 0 && counts()[1] === labels.length, 'assign all remaining');
+  $('done').click(); ok((store[s0.id] || {}).status === 'done' || order.length === 1, 'done recorded');
+  ok(ROLES.length === 11 && PALETTE.length >= 14, 'palettes');
+  document.title = res.some(x => x.startsWith('FAIL')) ? 'SELFTEST FAIL' : 'SELFTEST PASS'; const pre = document.createElement('pre'); pre.id = 'selftest'; pre.textContent = res.join('\n'); document.body.appendChild(pre);
+}
+
+(function init() {
+  try { who = +(localStorage.getItem(KEY + 'who') || 0); name = localStorage.getItem(KEY + 'name') || ''; } catch (e) {}
+  $('who').value = String(who); $('name').value = name; loadStore(); buildOrder();
+  if (location.search.includes('selftest')) { who = 0; $('who').value = '0'; store = {}; buildOrder(); show(0); selfTest(); return; }
+  let start = 0; try { start = +(localStorage.getItem(KEY + 'cur' + who) || 0); } catch (e) {}
+  show(Math.min(start, order.length-1));
+})();
+</script>
+</body>
+</html>
